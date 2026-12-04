@@ -224,7 +224,11 @@ struct CustomizeView: View {
                             .disabled(store.faces.count < 2)
                     }
                 }
-                Button { selected = store.add() } label: {
+                Menu {
+                    Button("Blank Lock Screen") { selected = store.add() }
+                    Divider()
+                    ForEach(LockFace.presets) { p in Button(p.name) { selected = store.add(preset: p) } }
+                } label: {
                     VStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                             .foregroundStyle(.secondary)
@@ -233,7 +237,9 @@ struct CustomizeView: View {
                         Text("New").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     }
                 }
-                .buttonStyle(.plain)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
             }
             .padding(.horizontal, 24).padding(.vertical, 6)
         }
@@ -307,6 +313,15 @@ private struct ClockInspector: View {
     @Binding var use24h: Bool
 
     var body: some View {
+        Section("Style") {
+            Picker("Style", selection: $face.clockStyle) {
+                ForEach(ClockStyle.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+        // Flip tiles have their own bold face, so the font choices only apply to the digital clock.
+        if face.clockStyle == .digital {
         Section("Font") {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(ClockFont.allCases) { f in
@@ -331,6 +346,7 @@ private struct ClockInspector: View {
                     Image(systemName: "bold").foregroundStyle(.secondary)
                 }
             }
+        }
         }
         Section("Color") {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 10), count: 6), alignment: .leading, spacing: 10) {

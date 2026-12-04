@@ -9,24 +9,48 @@ final class WindowSnapper {
     private let flyout = SnapFlyoutPanel()
     private let preview = SnapPreviewPanel()
 
-    private var monitor: Any?
+    private var globalMonitor: Any?
+    private var localMonitor: Any?
     private var trustTimer: Timer?
+    private var dragWatchdog: Timer?
     private var cancellables = Set<AnyCancellable>()
 
     private var candidate: AXWindow?
-    private var candidateStartFrame: CGRect?
+    /// Frame at mouse-down, replaced whenever the window's size changes (e.g. a tiled window restoring
+    /// its size as the drag starts), so the move check always compares same-sized frames.
+    private var baselineFrame: CGRect?
+    private var mouseDownLocation: NSPoint = .zero
+    private var lookupRetries = 0
+    private var lastSample: TimeInterval = 0
     private var isDraggingWindow = false
     private var target: CGRect?
+    /// Bumped by every new mouse-down and snap; pending snap attempts from older generations stop.
+    private var snapGeneration = 0
 
     private static let edgeMargin: CGFloat = 6
     private static let cornerSize: CGFloat = 120
     private static let flyoutStickyMargin: CGFloat = 48
+    private static let sampleInterval: TimeInterval = 0.03
+    private static let maxLookupRetries = 2
+    private static let sizeTolerance: CGFloat = 2
 
     func start() {
         AXWindow.configureTimeout()
         settings.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.refresh() }
+            .store(in: &cancellables)
+        // Layout changes invalidate any drag in progress.
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .merge(with: NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
+            .sink { [weak self] _ in self?.finishDrag() }
+            .store(in: &cancellables)
+        // Global monitors sometimes stop delivering after sleep.
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .sink { [weak self] _ in
+                self?.removeMonitor()
+                self?.refresh()
+            }
             .store(in: &cancellables)
         refresh()
     }
@@ -43,9 +67,8 @@ final class WindowSnapper {
             return
         }
         let center = NSPoint(x: frame.midX, y: frame.midY)
-        let screen = screen(containing: center) ?? NSScreen.main
-        guard let screen else { return }
-        window.setFrame(SnapLayout.frame(for: unit, in: screen, gap: settings.snapGap))
+        guard let screen = screen(containing: center) ?? NSScreen.main else { return }
+        applySnap(window, to: SnapLayout.frame(for: unit, in: screen, gap: settings.snapGap), after: 0)
     }
 
     // MARK: - Setup
@@ -76,15 +99,26 @@ final class WindowSnapper {
     }
 
     private func installMonitor() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
-            self?.handle(event)
+        if globalMonitor == nil {
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+                self?.handle(event)
+            }
+        }
+        if localMonitor == nil {
+            // Global monitors never see events for Icicle's own windows; without this, a release that
+            // lands on one of our overlays would leave the drag running.
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+                self?.handle(event)
+                return event
+            }
         }
     }
 
     private func removeMonitor() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        globalMonitor = nil
+        localMonitor = nil
         finishDrag()
     }
 
@@ -101,48 +135,140 @@ final class WindowSnapper {
         switch event.type {
         case .leftMouseDown:
             finishDrag()
-            if let window = AXWindow.at(NSEvent.mouseLocation), window.isSnappable {
-                candidate = window
-                candidateStartFrame = window.cocoaFrame
-            }
+            snapGeneration &+= 1
+            mouseDownLocation = NSEvent.mouseLocation
+            lookUpCandidate()
 
         case .leftMouseDragged:
-            guard let window = candidate else { return }
-            if !isDraggingWindow {
-                // A drag is a window move only if the window's origin changes while its size doesn't.
-                guard let start = candidateStartFrame, let now = window.cocoaFrame else { return }
-                let resized = abs(now.width - start.width) > 1 || abs(now.height - start.height) > 1
-                if resized {
-                    candidate = nil
-                    return
-                }
-                let moved = abs(now.minX - start.minX) > 2 || abs(now.minY - start.minY) > 2
-                guard moved else { return }
-                isDraggingWindow = true
+            guard NSEvent.pressedMouseButtons & 1 != 0 else {
+                // The release was missed; end the drag so the preview can't stay on screen.
+                completeDrag()
+                return
             }
+            if isDraggingWindow {
+                evaluate(NSEvent.mouseLocation)
+                return
+            }
+            // AX reads can block on a busy app, so sample sparsely until the drag is recognised.
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - lastSample >= Self.sampleInterval else { return }
+            lastSample = now
+
+            if candidate == nil {
+                // The lookup at mouse-down can fail while the app is busy; retry a couple of times.
+                guard lookupRetries < Self.maxLookupRetries else { return }
+                lookupRetries += 1
+                lookUpCandidate()
+                return
+            }
+            guard let window = candidate, let frame = window.cocoaFrame else { return }
+            guard let base = baselineFrame else {
+                baselineFrame = frame
+                return
+            }
+            // A size change isn't a move (the window may be restoring its size as the drag starts):
+            // re-baseline and keep watching. A real resize changes size on every sample, so it never qualifies.
+            if abs(frame.width - base.width) > 1 || abs(frame.height - base.height) > 1 {
+                baselineFrame = frame
+                return
+            }
+            guard abs(frame.minX - base.minX) > 2 || abs(frame.minY - base.minY) > 2 else { return }
+            isDraggingWindow = true
+            startWatchdog()
             evaluate(NSEvent.mouseLocation)
 
         case .leftMouseUp:
-            if isDraggingWindow, let window = candidate, let target {
-                // Let the window server finish its own drag first, or it can overwrite our frame.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    window.setFrame(target)
-                }
-            }
-            finishDrag()
+            completeDrag()
 
         default:
             break
         }
     }
 
+    /// Looks up the window under the mouse-down location and records its starting frame.
+    private func lookUpCandidate() {
+        if let window = AXWindow.at(mouseDownLocation), window.isSnappable {
+            candidate = window
+            baselineFrame = window.cocoaFrame
+        }
+    }
+
+    /// Polls the button state while dragging, in case the mouse-up event never arrives.
+    private func startWatchdog() {
+        dragWatchdog?.invalidate()
+        dragWatchdog = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            if NSEvent.pressedMouseButtons & 1 == 0 { self?.completeDrag() }
+        }
+        RunLoop.main.add(dragWatchdog!, forMode: .common)
+    }
+
+    /// Ends the drag, snapping the window first if a target is showing.
+    private func completeDrag() {
+        if isDraggingWindow, let window = candidate, let target {
+            // Let the window server finish its own drag first, or it can overwrite our frame.
+            applySnap(window, to: target, after: 0.05)
+        }
+        finishDrag()
+    }
+
     private func finishDrag() {
+        dragWatchdog?.invalidate()
+        dragWatchdog = nil
         candidate = nil
-        candidateStartFrame = nil
+        baselineFrame = nil
+        lookupRetries = 0
         isDraggingWindow = false
         target = nil
         flyout.hide()
         preview.hide()
+    }
+
+    // MARK: - Applying snaps
+
+    /// Sets the frame, then re-checks twice: apps can ignore or undo the first attempt while they're
+    /// busy or animating. Gives up once the frame matches or the app has clamped the size.
+    private func applySnap(_ window: AXWindow, to target: CGRect, after delay: TimeInterval) {
+        snapGeneration &+= 1
+        let generation = snapGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, generation == self.snapGeneration else { return }
+            let result = window.setFrame(target)
+            self.verifySnap(window, target: target, generation: generation, lastSize: result?.size, remaining: [0.1, 0.25])
+        }
+    }
+
+    private func verifySnap(_ window: AXWindow, target: CGRect, generation: Int, lastSize: CGSize?, remaining: [TimeInterval]) {
+        guard let delay = remaining.first else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, generation == self.snapGeneration, let actual = window.cocoaFrame else { return }
+            let desired = self.placed(target, clampedTo: actual.size)
+            let tolerance = Self.sizeTolerance
+            let originOff = abs(actual.minX - desired.minX) > tolerance || abs(actual.minY - desired.minY) > tolerance
+            let sizeOff = abs(actual.width - target.width) > tolerance || abs(actual.height - target.height) > tolerance
+            // A size that's off but unchanged since the last attempt is the app's own min/max, not a miss.
+            let sizeStillMoving = lastSize.map { abs(actual.width - $0.width) > tolerance || abs(actual.height - $0.height) > tolerance } ?? true
+            guard originOff || (sizeOff && sizeStillMoving) else { return }
+
+            let result = window.setFrame(CGRect(origin: desired.origin, size: target.size))
+            self.verifySnap(window, target: target, generation: generation, lastSize: result?.size ?? actual.size, remaining: Array(remaining.dropFirst()))
+        }
+    }
+
+    /// Where a window of `size` belongs for `target`: anchored to the side of the screen the zone is on
+    /// (so a clamped right-half window stays right-aligned) and kept inside the visible frame.
+    private func placed(_ target: CGRect, clampedTo size: CGSize) -> CGRect {
+        guard let visible = (screen(containing: NSPoint(x: target.midX, y: target.midY)) ?? NSScreen.main)?.visibleFrame else {
+            return CGRect(origin: target.origin, size: size)
+        }
+        func anchored(_ lo: CGFloat, _ hi: CGFloat, _ length: CGFloat, _ range: ClosedRange<CGFloat>) -> CGFloat {
+            let mid = (lo + hi) / 2, rangeMid = (range.lowerBound + range.upperBound) / 2
+            let start = abs(mid - rangeMid) <= 2 ? mid - length / 2 : mid > rangeMid ? hi - length : lo
+            // Oversized windows keep their leading edge on screen.
+            return max(range.lowerBound, min(start, range.upperBound - length))
+        }
+        let x = anchored(target.minX, target.maxX, size.width, visible.minX...max(visible.minX, visible.maxX))
+        let y = anchored(target.minY, target.maxY, size.height, visible.minY...max(visible.minY, visible.maxY))
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
 
     // MARK: - Snap targets
@@ -227,9 +353,18 @@ final class WindowSnapper {
         }
     }
 
+    /// The screen holding the point, or the nearest one when the pointer sits exactly on (or just past) an edge.
     private func screen(containing p: NSPoint) -> NSScreen? {
-        NSScreen.screens.first { s in
-            p.x >= s.frame.minX && p.x <= s.frame.maxX && p.y >= s.frame.minY && p.y <= s.frame.maxY
+        let screens = NSScreen.screens
+        // Half-open first so a point on a shared edge belongs to the screen it's entering; closed second
+        // because the pointer clamps to maxX/maxY at the top and right of the desktop.
+        if let s = screens.first(where: { p.x >= $0.frame.minX && p.x < $0.frame.maxX && p.y >= $0.frame.minY && p.y < $0.frame.maxY }) { return s }
+        if let s = screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(p) }) { return s }
+        func distance(_ s: NSScreen) -> CGFloat {
+            let dx = max(s.frame.minX - p.x, 0, p.x - s.frame.maxX)
+            let dy = max(s.frame.minY - p.y, 0, p.y - s.frame.maxY)
+            return dx * dx + dy * dy
         }
+        return screens.min { distance($0) < distance($1) }
     }
 }

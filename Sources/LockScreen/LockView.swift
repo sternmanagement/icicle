@@ -126,6 +126,16 @@ struct LockView: View {
 
     @ViewBuilder private var top: some View {
         if systemClockInset == nil { clockArea }
+        // The real lock screen draws its own clock on top; the flip clock goes below that.
+        else if face.clockStyle == .flip {
+            flipClock.frame(maxWidth: .infinity, alignment: face.alignment.frame)
+        }
+    }
+
+    private var flipClock: some View {
+        FlipClock(use24h: prefs.use24h, color: face.colorHex == nil ? nil : face.clockColor,
+                  tileHeight: FlipClock.tileHeight(canvas: canvas, inset: systemClockInset ?? 0, busy: busy, scale: face.clockScale))
+            .modifier(EditableRegion(target: .clock, editing: editing, chrome: chrome))
     }
 
     private var clockArea: some View {
@@ -142,14 +152,18 @@ struct LockView: View {
                 .foregroundStyle(face.colorHex == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(face.clockColor.opacity(0.85)))
                 .modifier(EditableRegion(target: .inline, editing: editing, chrome: chrome))
 
-                Text(clock(ctx.date))
-                    .font(face.font.font(size: (busy ? 108 : 150) * face.clockScale, weight: face.fontWeight))
-                    .foregroundStyle(face.clockColor)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-                    .modifier(EditableRegion(target: .clock, editing: editing, chrome: chrome))
+                if face.clockStyle == .flip {
+                    flipClock
+                } else {
+                    Text(clock(ctx.date))
+                        .font(face.font.font(size: (busy ? 108 : 150) * face.clockScale, weight: face.fontWeight))
+                        .foregroundStyle(face.clockColor)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .modifier(EditableRegion(target: .clock, editing: editing, chrome: chrome))
+                }
 
                 if isMain && face.widgetsPlacement == .belowClock {
                     widgetRow(ctx.date)

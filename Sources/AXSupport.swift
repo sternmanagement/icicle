@@ -62,7 +62,15 @@ struct AXWindow {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
     }
 
+    /// The window under a point. The AX hit test fails while an app is busy and can land on Icicle's own
+    /// click-through overlays, so those cases fall back to the window server's z-ordered list.
     static func at(_ cocoaPoint: NSPoint) -> AXWindow? {
+        let hit = hitTest(cocoaPoint)
+        if let hit, hit.pid != getpid() { return hit }
+        return windowFromWindowList(at: AXGeometry.toAX(cocoaPoint)) ?? hit
+    }
+
+    private static func hitTest(_ cocoaPoint: NSPoint) -> AXWindow? {
         let p = AXGeometry.toAX(cocoaPoint)
         var hit: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success,
@@ -73,6 +81,29 @@ struct AXWindow {
             if let window = current.element(kAXWindowAttribute) { return AXWindow(element: window) }
             guard let parent = current.element(kAXParentAttribute) else { return nil }
             current = parent
+        }
+        return nil
+    }
+
+    /// Frontmost normal window of another app containing the point (AX coordinates), matched to its AX
+    /// element by frame. The list is ordered front to back and uses the same top-left coordinates as AX.
+    private static func windowFromWindowList(at axPoint: CGPoint) -> AXWindow? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        for info in list {
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict),
+                  bounds.contains(axPoint) else { continue }
+            let app = AXUIElementCreateApplication(pid)
+            return app.elements(kAXWindowsAttribute)
+                .first { element in
+                    guard let f = element.axFrame else { return false }
+                    return abs(f.minX - bounds.minX) <= 2 && abs(f.minY - bounds.minY) <= 2
+                        && abs(f.width - bounds.width) <= 2 && abs(f.height - bounds.height) <= 2
+                }
+                .map(AXWindow.init)
         }
         return nil
     }
@@ -101,7 +132,16 @@ struct AXWindow {
         element.axFrame.map(AXGeometry.flip)
     }
 
-    func setFrame(_ cocoaRect: CGRect) {
+    /// Moves and resizes the window; returns the frame the app actually ended up with, which differs
+    /// when it clamps the size to its own min/max.
+    @discardableResult
+    func setFrame(_ cocoaRect: CGRect) -> CGRect? {
+        // With Enhanced UI on, apps animate or ignore frame changes; turn it off just for this call.
+        let app = AXUIElementCreateApplication(pid)
+        let enhanced = (app.value(Self.enhancedUI) as? Bool) == true
+        if enhanced { AXUIElementSetAttributeValue(app, Self.enhancedUI as CFString, kCFBooleanFalse) }
+        defer { if enhanced { AXUIElementSetAttributeValue(app, Self.enhancedUI as CFString, kCFBooleanTrue) } }
+
         let ax = AXGeometry.flip(cocoaRect)
         var origin = ax.origin
         var size = ax.size
@@ -110,7 +150,10 @@ struct AXWindow {
         if let p = AXValueCreate(.cgPoint, &origin) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, p) }
         if let s = AXValueCreate(.cgSize, &size) { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, s) }
         if let p = AXValueCreate(.cgPoint, &origin) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, p) }
+        return cocoaFrame
     }
+
+    private static let enhancedUI = "AXEnhancedUserInterface"
 }
 
 enum AccessibilityAccess {

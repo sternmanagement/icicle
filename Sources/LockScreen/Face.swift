@@ -26,6 +26,13 @@ enum ClockFont: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// How the time is drawn: as text in one of the fonts, or as two split-flap tiles.
+enum ClockStyle: String, Codable, CaseIterable, Identifiable {
+    case digital, flip
+    var id: String { rawValue }
+    var name: String { self == .digital ? "Digital" : "Flip" }
+}
+
 enum FaceAlignment: String, Codable, CaseIterable { case center, leading
     var horizontal: HorizontalAlignment { self == .center ? .center : .leading }
     var frame: Alignment { self == .center ? .center : .leading }
@@ -111,6 +118,8 @@ struct Wallpaper: Codable, Equatable {
 struct LockFace: Codable, Identifiable, Equatable {
     var id = UUID()
     var name = "Lock Screen"
+    /// Added after faces were already saved; decoding falls back to `.digital`, so older faces look exactly as before.
+    var clockStyle: ClockStyle = .digital
     var font: ClockFont = .rounded
     var weight: Double = 0.62
     var colorHex: String? = nil      // nil = automatic (vibrant white)
@@ -144,13 +153,14 @@ struct LockFace: Codable, Identifiable, Equatable {
 
     // Decode tolerantly so lock screens survive app updates that add new options.
     enum CodingKeys: String, CodingKey {
-        case id, name, font, weight, colorHex, tone, clockScale, alignment, inline, widgets, widgetsPlacement, sections, notificationStyle, wallpaper, showProfile
+        case id, name, clockStyle, font, weight, colorHex, tone, clockScale, alignment, inline, widgets, widgetsPlacement, sections, notificationStyle, wallpaper, showProfile
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = LockFace()
         id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
         name = (try? c.decode(String.self, forKey: .name)) ?? d.name
+        clockStyle = (try? c.decode(ClockStyle.self, forKey: .clockStyle)) ?? d.clockStyle
         font = (try? c.decode(ClockFont.self, forKey: .font)) ?? d.font
         weight = (try? c.decode(Double.self, forKey: .weight)) ?? d.weight
         colorHex = try? c.decode(String.self, forKey: .colorHex)
@@ -175,7 +185,16 @@ struct LockFace: Codable, Identifiable, Equatable {
         night.inline = .dateWeather
         night.wallpaper = Wallpaper(kind: .gradient, color1: "#0F1B3D", color2: "#5B2A6E")
         night.widgets = [WidgetItem(kind: .moon, size: .small), WidgetItem(kind: .sunrise, size: .small), WidgetItem(kind: .claude, size: .wide)]
-        return [glass, night]
+        return [glass, night, flip]
+    }
+
+    /// Black screen, flip clock, a small date and nothing else. Also offered under "New" for people who already have faces saved.
+    static var flip: LockFace {
+        var f = LockFace()
+        f.name = "Flip Clock"; f.clockStyle = .flip
+        f.inline = .date; f.widgets = []; f.showProfile = false
+        f.wallpaper = Wallpaper(kind: .color, color1: "#000000", dim: 0)
+        return f
     }
 }
 
@@ -206,6 +225,11 @@ final class FaceStore: ObservableObject {
     @discardableResult func duplicate(_ id: UUID) -> UUID? {
         guard var f = faces.first(where: { $0.id == id }) else { return nil }
         f.id = UUID(); f.name += " Copy"
+        faces.append(f); return f.id
+    }
+    /// Adds a copy of a ready-made face (with its own id) at the end, leaving the existing faces untouched.
+    @discardableResult func add(preset: LockFace) -> UUID {
+        var f = preset; f.id = UUID()
         faces.append(f); return f.id
     }
     func delete(_ id: UUID) {
