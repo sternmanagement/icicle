@@ -310,7 +310,7 @@ private struct LayoutPane: View {
                 } footer: {
                     Text(items.isBatchMoving
                          ? "Moving icons… the pointer will jump around for a moment."
-                         : "Puts every app's icon in the Hidden section so only Apple's (battery, Wi-Fi, clock…) stay out. Click ❄ to see them. Turn it off to bring them all back.")
+                         : "Puts every app's icon in the Hidden section so only Apple's (battery, Wi-Fi, clock…) stay out. Apps you open later are tucked away too; the pointer jumps for a moment when that happens. Click ❄ to see them. Turn it off to bring them all back.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

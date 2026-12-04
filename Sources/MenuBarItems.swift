@@ -215,6 +215,78 @@ final class MenuBarItemsModel: ObservableObject {
         }
     }
 
+    // MARK: Keeping new icons hidden
+
+    private var sweepTimer: Timer?
+    private var sweepTriesLeft = 0
+    private var isAutoSweeping = false
+    /// Icons an automatic sweep couldn't move. Trying again at every app launch would only make the menu bar flicker.
+    private var unmovableIDs = Set<String>()
+
+    /// With "Hide all non-Apple icons" on, apps opened later would otherwise keep their icon out until the
+    /// layout editor is next opened. This tucks them away shortly after they launch.
+    func startKeepingIconsHidden() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.scheduleSweep(after: 4) } // icons show up a moment after the app does
+        // Leaving a full-screen app brings the menu bar back, so anything that had to wait can be done now.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            if AppSettings.shared.hideNonAppleIcons { self?.scheduleSweep(after: 2) }
+        }
+        scheduleSweep(after: 5)
+    }
+
+    private func scheduleSweep(after delay: TimeInterval) {
+        sweepTriesLeft = 20
+        sweepTimer?.invalidate()
+        sweepTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in self?.sweepStrays() }
+    }
+
+    private func retrySweep() {
+        guard sweepTriesLeft > 0 else { return }
+        sweepTriesLeft -= 1
+        sweepTimer?.invalidate()
+        sweepTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in self?.sweepStrays() }
+    }
+
+    private func sweepStrays() {
+        guard AppSettings.shared.hideNonAppleIcons, AccessibilityAccess.isTrusted, let manager else { return }
+        guard movingID == nil, !isEditing else { return } // the editor sweeps for itself
+        DispatchQueue.global(qos: .utility).async {
+            let items = MenuBarItemScanner.scan()
+            DispatchQueue.main.async {
+                guard self.movingID == nil, !self.isEditing, AppSettings.shared.hideNonAppleIcons else { return }
+                let frames = manager.dividerFrames()
+                // Hidden icons sometimes report a leftover position on top of ❄; a real icon never overlaps it.
+                let icon = manager.iconFrame.map { CGRect(x: $0.minX + 2, y: -100, width: max($0.width - 4, 1), height: 400) }
+                let strays = items.filter {
+                    !$0.isApple && $0.isMovable && !$0.isInSystemOverflow && frames.section(of: $0) == .visible
+                        && !(icon.map($0.frame.intersects) ?? false) && !self.unmovableIDs.contains($0.id)
+                }
+                guard !strays.isEmpty else { return }
+                // Moving icons takes over the pointer for a moment, and needs the menu bar on screen.
+                guard Self.pointerIsFree, !Self.frontWindowIsFullScreen else { return self.retrySweep() }
+                self.isAutoSweeping = true
+                self.moveAllNonApple(to: .hidden)
+            }
+        }
+    }
+
+    private static var pointerIsFree: Bool {
+        !CGEventSource.buttonState(.combinedSessionState, button: .left)
+            && !CGEventSource.buttonState(.combinedSessionState, button: .right)
+    }
+
+    /// A full-screen app hides the menu bar, so there is nothing to drag along.
+    private static var frontWindowIsFullScreen: Bool {
+        if (AXWindow.focused()?.element.value("AXFullScreen") as? Bool) == true { return true }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return false }
+        return AXUIElementCreateApplication(app.processIdentifier).elements(kAXWindowsAttribute)
+            .contains { ($0.value("AXFullScreen") as? Bool) == true }
+    }
+
     static let batchID = "*"
     var isBatchMoving: Bool { movingID == Self.batchID }
 
@@ -234,6 +306,11 @@ final class MenuBarItemsModel: ObservableObject {
             DispatchQueue.main.async {
                 let frames = manager.dividerFrames()
                 self.entries = items.map { Entry(item: $0, section: frames.section(of: $0)) }
+                if self.isAutoSweeping {
+                    self.isAutoSweeping = false
+                    let left = self.entries.filter { !$0.item.isApple && $0.item.isMovable && $0.section == .visible }
+                    self.unmovableIDs.formUnion(left.map(\.id))
+                }
                 if !self.isEditing { manager.endArranging() }
                 self.movingID = nil
                 self.failure = failures.first

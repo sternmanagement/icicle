@@ -59,6 +59,9 @@ final class MenuBarManager: NSObject {
 
     private var rehideTimer: Timer?
     private var hoverTimer: Timer?
+    private var followTimer: Timer?
+    /// Where the ❄ icon was when the dividers' remembered positions were last known to be right.
+    private var lastIconMinX: CGFloat?
     private var hoverAccum: TimeInterval = 0
     private var hoverExitAccum: TimeInterval = 0
     private var didWarnAboutOrder = false
@@ -91,6 +94,14 @@ final class MenuBarManager: NSObject {
             self, selector: #selector(frontmostAppChanged(_:)),
             name: NSWorkspace.didActivateApplicationNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil
+        )
+        let follow = Timer(timeInterval: Self.followInterval, repeats: true) { [weak self] _ in self?.followIcon() }
+        follow.tolerance = Self.followInterval / 4
+        RunLoop.main.add(follow, forMode: .common)
+        followTimer = follow
 
         if settings.hasCompletedOnboarding {
             // Status item windows aren't positioned until a later runloop pass; role assignment needs them.
@@ -191,11 +202,14 @@ final class MenuBarManager: NSObject {
 
     private func assignRoles() {
         guard let a = layoutFrame(of: itemA), let b = layoutFrame(of: itemB) else { return }
+        let wasA = iconIsA
         iconIsA = a.minX >= b.minX
+        if wasA != iconIsA { lastIconMinX = nil }
     }
 
     private func updateLayout() {
         assignRoles()
+        absorbIconShift()
 
         iconItem.length = NSStatusItem.variableLength
         iconItem.button?.appearsDisabled = false
@@ -251,7 +265,44 @@ final class MenuBarManager: NSObject {
         let delta = button.fittingSize.width.rounded(.up) - before
         guard delta != 0 else { return }
         for (id, frame) in expandedFrames { expandedFrames[id] = frame.offsetBy(dx: -delta, dy: 0) }
+        if let last = lastIconMinX { lastIconMinX = last - delta }
         if !collapsedItems.isEmpty { updateLayout() }
+    }
+
+    private static let followInterval: TimeInterval = 0.5
+
+    /// A collapsed divider is sized from where it sat when it was last expanded. Icons to the right of ❄
+    /// come and go (an app launches, the recording indicator appears, the clock gets wider) and slide
+    /// everything left of them along, so the remembered spot goes stale: the divider ends up too wide,
+    /// which makes macOS show everything again, or too narrow, which lets hidden icons slip back out.
+    /// ❄ is never collapsed, so its live position says how far things moved.
+    private func followIcon() {
+        if absorbIconShift() { updateLayout() }
+    }
+
+    /// Moves the collapsed dividers' remembered positions by however far ❄ has moved. True if it had.
+    @discardableResult
+    private func absorbIconShift() -> Bool {
+        guard let window = iconItem.button?.window, let screen = window.screen,
+              window.frame.minY >= screen.frame.maxY - 60 else { return false } // not in the menu bar right now
+        let minX = window.frame.minX
+        defer { lastIconMinX = minX }
+        guard let last = lastIconMinX, !collapsedItems.isEmpty else { return false }
+        let delta = minX - last
+        guard abs(delta) >= 0.5 else { return false }
+        for id in collapsedItems {
+            if let frame = expandedFrames[id] { expandedFrames[id] = frame.offsetBy(dx: delta, dy: 0) }
+        }
+        return true
+    }
+
+    @objc private func screensChanged() {
+        // A different display or resolution moves the notch and every icon; lay out again once it settles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay * 2) { [weak self] in
+            guard let self else { return }
+            self.followIcon()
+            if !self.collapsedItems.isEmpty { self.updateLayout() }
+        }
     }
 
     private func expand(_ item: NSStatusItem, dimmed: Bool) {

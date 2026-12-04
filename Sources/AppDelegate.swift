@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         manager.openSettings = { [weak self] tab in self?.settingsWindow.show(tab: tab) }
         manager.snapFrontWindow = { [weak self] zone in self?.snapper.snapFocusedWindow(to: zone) }
         settingsWindow.itemsModel.manager = manager
+        settingsWindow.itemsModel.startKeepingIconsHidden()
         manager.requestEndArranging = { [weak self] in self?.settingsWindow.itemsModel.stopEditing() }
         settingsWindow.showAllItems = { [weak self] in self?.manager.showHidden(includingAlwaysHidden: true) }
         snapper.start()
