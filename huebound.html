@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Huebound</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #0b0f1d; color: #e8ecf8;
+    font: 15px/1.45 ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+    display: flex; justify-content: center;
+  }
+  main { width: 100%; max-width: 780px; padding: 22px 16px 32px; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+  h1 span { color: #45c8ff; }
+  .hud { display: flex; gap: 22px; }
+  .hud div { display: flex; flex-direction: column; align-items: flex-end; }
+  .hud .k { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8791b3; }
+  .hud b { font-size: 19px; font-variant-numeric: tabular-nums; }
+  #li { color: #ff6b81; letter-spacing: .12em; }
+  .timebar { height: 6px; border-radius: 3px; background: #1a2140; margin: 12px 0 10px; overflow: hidden; }
+  .timebar i { display: block; height: 100%; width: 100%; background: #6fe08a; border-radius: 3px; transform-origin: left; }
+  .stage { position: relative; border-radius: 14px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.45), 0 0 0 1px #232b4d; }
+  canvas { display: block; width: 100%; aspect-ratio: 3 / 2; touch-action: none; background: #121830; }
+  #ov {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8,11,24,.62); pointer-events: none; padding: 20px; text-align: center;
+  }
+  #ov[hidden] { display: none; }
+  #ov h2 { margin: 0 0 6px; font-size: 30px; font-weight: 800; }
+  #ov p { margin: 0 auto; max-width: 44ch; color: #c3cbe6; text-wrap: balance; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  .bar label { color: #8791b3; font-size: 13px; }
+  input, button {
+    font: inherit; color: inherit; background: #171d38; border: 1px solid #2a335c;
+    border-radius: 9px; padding: 7px 12px;
+  }
+  input { width: 9.5em; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  button { cursor: pointer; }
+  button:hover { background: #1f2750; }
+  button.primary { background: #2b6cff; border-color: #2b6cff; font-weight: 600; }
+  button.primary:hover { background: #4a82ff; }
+  input:focus-visible, button:focus-visible { outline: 2px solid #45c8ff; outline-offset: 2px; }
+  .spacer { flex: 1; }
+  .help { margin-top: 16px; color: #98a2c4; font-size: 13.5px; }
+  .help b { color: #e8ecf8; font-weight: 600; }
+  kbd { font: 12px ui-monospace, Menlo, monospace; background: #171d38; border: 1px solid #2a335c; border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; color: #e8ecf8; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hue<span>bound</span></h1>
+    <div class="hud">
+      <div><span class="k">Level</span><b id="lv">1</b></div>
+      <div><span class="k">Score</span><b id="sc">0</b></div>
+      <div><span class="k">Lives</span><b id="li"></b></div>
+      <div><span class="k">Best</span><b id="be">–</b></div>
+    </div>
+  </header>
+  <div class="timebar"><i id="tb"></i></div>
+  <div class="stage">
+    <canvas id="c"></canvas>
+    <div id="ov"><div><h2 id="ot"></h2><p id="os"></p></div></div>
+  </div>
+  <div class="bar">
+    <button class="primary" id="bNew">New random game</button>
+    <label for="seed">Seed</label>
+    <input id="seed" maxlength="24" spellcheck="false" autocomplete="off">
+    <button id="bSeed">Play seed</button>
+    <span class="spacer"></span>
+    <button id="bPause">Pause</button>
+    <button id="bRestart">Restart level</button>
+    <button id="bMute">Sound on</button>
+  </div>
+  <p class="help">
+    The ball never stops bouncing. Steer it with <kbd>←</kbd> <kbd>→</kbd> (or hold the left / right side of the board).
+    It only breaks <b>blocks of its own colour</b>. Touch a <b>ringed paint tile</b> to change colour, avoid the
+    <b>black spike tiles</b>, and shove <b>arrow blocks</b> sideways when you match them. Clear every block before the bar runs out.
+    Every seed is an endless run of new levels. <kbd>P</kbd> pause · <kbd>R</kbd> restart level (costs a life) · <kbd>N</kbd> new game · <kbd>M</kbd> sound
+  </p>
+</main>
+<script>
+(() => {
+'use strict';
+const COLS = 18, ROWS = 12, CELL = 40, W = COLS * CELL, H = ROWS * CELL, R = 9;
+const COLORS = ['#ff6b81', '#45c8ff', '#ffd24a', '#6fe08a', '#c792ff'];
+const WALL = 1, BLOCK = 2, PAINT = 3, HAZARD = 4, SLIDER = 5;
+const SX = COLS >> 1, SY = ROWS - 1, TOP = ROWS - 3;   // blocks live in rows 0..TOP-1
+const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/* ---------- seeded level generator ---------- */
+function hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+function build(rnd, level) {
+  const n = Math.min(2 + ((level - 1) / 3 | 0), 5);
+  const dens = Math.min(.34 + level * .012, .55);
+  const g = new Array(COLS * ROWS).fill(null);
+  const ri = k => rnd() * k | 0;
+  const style = ri(5), cstyle = ri(4), half = COLS / 2;
+  const blobs = []; for (let i = 0, m = 3 + ri(3); i < m; i++) blobs.push([ri(half), ri(TOP), 1.2 + rnd() * 2]);
+  const bw = 1 + ri(3), bh = 1 + ri(3), off = ri(n);
+  for (let y = 0; y < TOP; y++) for (let x = 0; x < half; x++) {
+    let p;
+    switch (style) {
+      case 0: p = dens; break;
+      case 1: p = y % 2 ? .06 : .85; break;
+      case 2: p = x % 2 ? .06 : .8; break;
+      case 3: p = blobs.some(b => Math.hypot(x - b[0], y - b[1]) <= b[2]) ? .9 : .03; break;
+      default: p = (x + y) % 2 ? .75 : .04;
+    }
+    if (rnd() >= p) continue;
+    let c;
+    switch (cstyle) {
+      case 0: c = y / bh | 0; break;
+      case 1: c = x / bw | 0; break;
+      case 2: c = (x + y) / (bw + 1) | 0; break;
+      default: c = ri(n);
+    }
+    c = (c + off) % n;
+    g[y * COLS + x] = { t: BLOCK, c };
+    g[y * COLS + COLS - 1 - x] = { t: BLOCK, c };
+  }
+  const pick = ok => { for (let k = 0; k < 80; k++) { const x = ri(COLS), y = ri(TOP), i = y * COLS + x; if (ok(x, y, i)) return i; } return -1; };
+  const special = i => g[i] && g[i].t !== BLOCK;
+  const awayFromStart = (x, y, i) => !special(i) && Math.abs(x - SX) > 1 && x !== SX - 2;
+
+  const walls = level < 2 ? 0 : Math.min(1 + (level >> 1), 8);
+  for (let k = 0; k < walls; k++) {
+    const i = pick(awayFromStart); if (i < 0) continue;
+    g[i] = { t: WALL }; g[(i / COLS | 0) * COLS + COLS - 1 - i % COLS] = { t: WALL };
+  }
+  const hazards = level < 3 ? 0 : Math.min(1 + ((level - 3) >> 1), 9);
+  for (let k = 0; k < hazards; k++) { const i = pick(awayFromStart); if (i >= 0) g[i] = { t: HAZARD }; }
+  for (let c = 0; c < n; c++) for (let k = 0; k < (level > 8 ? 2 : 1); k++) {
+    const i = pick((x, y, i) => !special(i)); if (i >= 0) g[i] = { t: PAINT, c };
+  }
+  if (level >= 5) for (let k = 0, m = Math.min((level - 2) / 3 | 0, 4); k < m; k++) {
+    const i = pick((x, y, i) => g[i] && g[i].t === BLOCK); if (i >= 0) g[i].t = SLIDER;
+  }
+  return { g, n, startColor: ri(n), blocks: g.filter(c => c && c.t === BLOCK).length };
+}
+
+// Which blocks can never be cleared? Flood outward from the start; paint tiles
+// are permanent, so the set of colours the ball can get only ever grows.
+function unsolved(L) {
+  const g = L.g.slice(), have = new Set([L.startColor]), seen = new Uint8Array(g.length), edge = new Set();
+  const stack = [SY * COLS + SX]; seen[stack[0]] = 1;
+  for (let changed = true; changed;) {
+    while (stack.length) {
+      const i = stack.pop(), x = i % COLS, y = i / COLS | 0;
+      for (const [dx, dy] of D4) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        const j = ny * COLS + nx;
+        if (g[j]) edge.add(j); else if (!seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    changed = false;
+    for (const j of edge) {
+      const c = g[j];
+      if (c.t === PAINT) { if (!have.has(c.c)) { have.add(c.c); changed = true; } }
+      else if (c.t === BLOCK && have.has(c.c)) { g[j] = null; edge.delete(j); seen[j] = 1; stack.push(j); changed = true; }
+    }
+  }
+  const out = []; g.forEach((c, i) => { if (c && c.t === BLOCK) out.push(i); }); return out;
+}
+
+function generate(seed, level) {
+  let L;
+  for (let a = 0; a < 80; a++) {
+    L = build(rng(hashStr(seed + '/' + level + '/' + a)), level);
+    if (L.blocks >= 12 && !unsolved(L).length) return L;
+  }
+  for (const i of unsolved(L)) L.g[i] = null;           // last resort: drop what can't be reached
+  L.blocks = L.g.filter(c => c && c.t === BLOCK).length;
+  if (!L.blocks) { L.g[(TOP - 1) * COLS + SX] = { t: BLOCK, c: L.startColor }; L.blocks = 1; }
+  return L;
+}
+
+/* ---------- state ---------- */
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+const S = { seed: '', level: 1, score: 0, lives: 3, state: 'ready', grid: [], left: 0, time: 0, limit: 1, color: 0, startColor: 0, clock: 0, wait: 0, why: '' };
+const ball = { x: 0, y: 0, vx: 0, vy: 0 };
+const input = { l: false, r: false };
+const parts = [], trail = [];
+const lastSide = { i: -1, t: -9 };
+let best = { level: 0, score: 0 };
+try { best = JSON.parse(localStorage.getItem('huebound.best')) || best; } catch { }
+
+const speed = () => Math.min(320 + S.level * 6, 440);
+const randSeed = () => Math.random().toString(36).slice(2, 8);
+
+function show(title, sub) { $('ot').textContent = title; $('os').textContent = sub; $('ov').hidden = false; }
+function hide() { $('ov').hidden = true; }
+function hud() {
+  $('lv').textContent = S.level;
+  $('sc').textContent = S.score.toLocaleString();
+  $('li').textContent = '●'.repeat(Math.max(S.lives, 0)) || '–';
+  $('be').textContent = best.level ? 'L' + best.level + ' · ' + best.score.toLocaleString() : '–';
+}
+function saveBest() {
+  if (S.level > best.level || (S.level === best.level && S.score > best.score)) {
+    best = { level: S.level, score: S.score };
+    try { localStorage.setItem('huebound.best', JSON.stringify(best)); } catch { }
+  }
+}
+
+function resetBall() {
+  ball.x = SX * CELL + CELL / 2; ball.y = H - R - 1; ball.vx = 0; ball.vy = -speed();
+  S.color = S.startColor; trail.length = 0; lastSide.i = -1;
+}
+function loadLevel() {
+  const L = generate(S.seed, S.level);
+  S.grid = L.g; S.startColor = L.startColor; S.left = L.blocks;
+  S.limit = S.time = Math.round(45 + L.blocks * 2);
+  parts.length = 0; resetBall(); S.state = 'ready'; hud();
+  show('Level ' + S.level, S.level === 1
+    ? 'Break every block that matches your ball. Ringed tiles repaint it. Press ← or → to launch.'
+    : 'Press ← or → to launch.');
+}
+function newGame(seed) {
+  S.seed = (seed || '').trim() || randSeed(); S.level = 1; S.score = 0; S.lives = 3;
+  $('seed').value = S.seed;
+  try { history.replaceState(null, '', '#' + encodeURIComponent(S.seed)); } catch { }
+  loadLevel();
+}
+function go() { if (S.state === 'ready') { S.state = 'play'; hide(); } }
+function togglePause() {
+  if (S.state === 'play') { S.state = 'paused'; show('Paused', 'Press P or tap to keep going.'); }
+  else if (S.state === 'paused') { S.state = 'play'; hide(); }
+}
+function restartLevel() {
+  if (!['play', 'paused', 'ready'].includes(S.state)) return;
+  if (--S.lives <= 0) return gameOver();
+  loadLevel();
+}
+function gameOver() {
+  S.state = 'over'; saveBest(); hud();
+  show('Game over', 'You reached level ' + S.level + ' with ' + S.score.toLocaleString() + ' points. Press Enter or tap for a fresh game.');
+}
+
+/* ---------- sound ---------- */
+let ac = null, muted = false;
+const SFX = { tick: [220, 180, .05, .035, 'square'], pop: [520, 880, .09, .07, 'triangle'], paint: [330, 660, .16, .06, 'sine'], slide: [150, 110, .08, .05, 'sawtooth'], die: [300, 60, .45, .09, 'sawtooth'], clear: [440, 1320, .5, .07, 'triangle'] };
+function sfx(type) {
+  if (muted) return;
+  try {
+    ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume();
+    const [f0, f1, d, v, w] = SFX[type], o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.type = w; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02);
+  } catch { }
+}
+
+/* ---------- play ---------- */
+function burst(x, y, color, n) {
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = 60 + Math.random() * 200; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: .35 + Math.random() * .35, color }); }
+}
+function die(why) {
+  if (S.state !== 'play') return;
+  S.lives--; burst(ball.x, ball.y, '#ffffff', 26); sfx('die');
+  S.state = 'dead'; S.wait = .9; S.why = why; hud();
+}
+function hit(i, axis, dir) {
+  const c = S.grid[i], cx = i % COLS * CELL + CELL / 2, cy = (i / COLS | 0) * CELL + CELL / 2;
+  const repeat = axis === 'x' && i === lastSide.i && S.clock - lastSide.t < .18;
+  if (axis === 'x') { lastSide.i = i; lastSide.t = S.clock; }
+  const tick = () => { if (!repeat) sfx('tick'); };
+  if (c.t === BLOCK && c.c === S.color) {
+    S.grid[i] = null; S.score += 10; S.left--; burst(cx, cy, COLORS[c.c], 12); sfx('pop');
+    if (!S.left) {
+      const bonus = 100 * S.level + Math.ceil(S.time) * 5;
+      S.score += bonus; S.state = 'clear'; S.wait = 1.6; sfx('clear'); saveBest();
+      show('Level ' + S.level + ' cleared', '+' + bonus.toLocaleString() + ' bonus');
+    }
+    hud();
+  } else if (c.t === PAINT && c.c !== S.color) {
+    S.color = c.c; burst(ball.x, ball.y, COLORS[c.c], 10); sfx('paint');
+  } else if (c.t === HAZARD) {
+    die('Spiked');
+  } else if (c.t === SLIDER && axis === 'x' && c.c === S.color) {
+    const nx = i % COLS + dir;
+    if (nx >= 0 && nx < COLS && !S.grid[i + dir]) { S.grid[i + dir] = c; S.grid[i] = null; lastSide.i = -1; sfx('slide'); } else tick();
+  } else tick();
+}
+// nearest solid cell overlapping the ball's box at (x, y), or -1
+function collide(x, y) {
+  const x0 = Math.max((x - R) / CELL | 0, 0), x1 = Math.min((x + R) / CELL | 0, COLS - 1);
+  const y0 = Math.max((y - R) / CELL | 0, 0), y1 = Math.min((y + R) / CELL | 0, ROWS - 1);
+  let bestI = -1, bestD = 1e9;
+  for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+    const i = cy * COLS + cx; if (!S.grid[i]) continue;
+    const d = Math.abs(cx * CELL + CELL / 2 - x) + Math.abs(cy * CELL + CELL / 2 - y);
+    if (d < bestD) { bestD = d; bestI = i; }
+  }
+  return bestI;
+}
+function step(dt) {
+  const dir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
+  ball.vx += (dir * 235 - ball.vx) * Math.min(1, dt * 22);
+  if (Math.abs(ball.vx) > 1) {
+    const nx = Math.min(Math.max(ball.x + ball.vx * dt, R), W - R);
+    const h = collide(nx, ball.y);
+    if (h >= 0) { const d = Math.sign(ball.vx); ball.vx = 0; hit(h, 'x', d); if (S.state !== 'play') return; }
+    else ball.x = nx;
+  }
+  let ny = ball.y + ball.vy * dt;
+  if (ny < R) { ny = R; ball.vy = Math.abs(ball.vy); } else if (ny > H - R) { ny = H - R; ball.vy = -Math.abs(ball.vy); }
+  const h = collide(ball.x, ny);
+  if (h >= 0) { ball.vy = -ball.vy; hit(h, 'y', 0); } else ball.y = ny;
+}
+function update(dt) {
+  S.clock += dt;
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; if (p.life <= 0) { parts.splice(i, 1); continue; } p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; }
+  if (S.state === 'play') {
+    S.time -= dt;
+    if (S.time <= 0) { S.time = S.limit; die('Out of time'); return; }
+    step(dt);
+  } else if (S.state === 'dead') {
+    if ((S.wait -= dt) <= 0) {
+      if (S.lives <= 0) gameOver();
+      else { resetBall(); S.state = 'ready'; show(S.why, 'Press ← or → to launch again.'); }
+    }
+  } else if (S.state === 'clear') {
+    if ((S.wait -= dt) <= 0) { S.level++; if (S.level % 4 === 1 && S.lives < 5) S.lives++; loadLevel(); }
+  }
+}
+
+/* ---------- drawing ---------- */
+let dpr = 1;
+function resize() { dpr = Math.min(window.devicePixelRatio || 1, 2); cv.width = W * dpr; cv.height = H * dpr; }
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function glyph(k, x, y, s) {           // a shape per colour, so colour is never the only cue
+  ctx.beginPath();
+  if (k === 0) ctx.arc(x, y, s, 0, 6.283);
+  else if (k === 1) { ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x + s * 1.15, y + s); ctx.lineTo(x - s * 1.15, y + s); }
+  else if (k === 2) ctx.rect(x - s, y - s, s * 2, s * 2);
+  else if (k === 3) { ctx.moveTo(x, y - s * 1.3); ctx.lineTo(x + s * 1.3, y); ctx.lineTo(x, y + s * 1.3); ctx.lineTo(x - s * 1.3, y); }
+  else { const t = s * .45; ctx.rect(x - s * 1.2, y - t, s * 2.4, t * 2); ctx.rect(x - t, y - s * 1.2, t * 2, s * 2.4); }
+  ctx.fill();
+}
+function drawCell(x, y, c) {
+  const p = 2, s = CELL - 4, cx = x + CELL / 2, cy = y + CELL / 2;
+  if (c.t === WALL) {
+    ctx.fillStyle = '#39425f'; rr(x + p, y + p, s, s, 6); ctx.fill();
+    ctx.strokeStyle = '#4f5a84'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x + 10, y + 22); ctx.lineTo(x + 22, y + 10); ctx.moveTo(x + 18, y + 30); ctx.lineTo(x + 30, y + 18); ctx.stroke();
+    return;
+  }
+  if (c.t === HAZARD) {
+    ctx.fillStyle = '#04050a'; rr(x + p, y + p, s, s, 6); ctx.fill();
+    const pulse = 1 + Math.sin(S.clock * 5 + x) * .08;
+    ctx.fillStyle = '#f4f6ff'; ctx.beginPath();
+    for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8 + S.clock * .6, r = (k % 2 ? 5 : 13) * pulse; ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+    ctx.fill();
+    return;
+  }
+  const col = COLORS[c.c];
+  if (c.t === PAINT) {
+    ctx.fillStyle = '#1a2242'; rr(x + p, y + p, s, s, 6); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5; rr(x + p + 1.5, y + p + 1.5, s - 3, s - 3, 5); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx, cy, 9.5, 0, 6.283); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; glyph(c.c, cx, cy, 3.6);
+    return;
+  }
+  ctx.fillStyle = col; rr(x + p, y + p, s, s, 6); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.24)'; rr(x + p + 3, y + p + 3, s - 6, 5, 2.5); ctx.fill();
+  if (c.t === SLIDER) {
+    ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 2.6; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath();
+    ctx.moveTo(cx - 5, cy - 4); ctx.lineTo(cx - 10, cy + 2); ctx.lineTo(cx - 5, cy + 8);
+    ctx.moveTo(cx + 5, cy - 4); ctx.lineTo(cx + 10, cy + 2); ctx.lineTo(cx + 5, cy + 8); ctx.stroke();
+  } else { ctx.fillStyle = 'rgba(0,0,0,.26)'; glyph(c.c, cx, cy + 3, 4.6); }
+}
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#121830'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,.06)';
+  for (let y = 1; y < ROWS; y++) for (let x = 1; x < COLS; x++) ctx.fillRect(x * CELL - 1, y * CELL - 1, 2, 2);
+  for (let i = 0; i < S.grid.length; i++) if (S.grid[i]) drawCell(i % COLS * CELL, (i / COLS | 0) * CELL, S.grid[i]);
+  for (const p of parts) { ctx.globalAlpha = Math.min(1, p.life * 3); ctx.fillStyle = p.color; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
+  ctx.globalAlpha = 1;
+  if (S.state !== 'dead' && S.state !== 'over') {
+    const col = COLORS[S.color];
+    trail.forEach((t, k) => { ctx.globalAlpha = (k + 1) / trail.length * .22; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(t.x, t.y, R * (.5 + k / trail.length * .5), 0, 6.283); ctx.fill(); });
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = col; ctx.shadowBlur = 16; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(ball.x, ball.y, R, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(ball.x - 3, ball.y - 3, 2.6, 0, 6.283); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; glyph(S.color, ball.x, ball.y + 1.5, 2.6);
+  }
+  const f = Math.max(S.time / S.limit, 0), tb = $('tb');
+  tb.style.transform = 'scaleX(' + f.toFixed(4) + ')';
+  tb.style.background = f < .2 ? '#ff6b81' : f < .45 ? '#ffd24a' : '#6fe08a';
+}
+
+/* ---------- loop + input ---------- */
+const DT = 1 / 120; let acc = 0, last = performance.now();
+function frame(now) {
+  acc += Math.min((now - last) / 1000, .05); last = now;
+  while (acc >= DT) { update(DT); acc -= DT; }
+  if (S.state === 'play') { trail.push({ x: ball.x, y: ball.y }); if (trail.length > 9) trail.shift(); }
+  draw(); requestAnimationFrame(frame);
+}
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') { newGame($('seed').value); e.target.blur(); } return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') { input.l = true; go(); e.preventDefault(); }
+  else if (k === 'arrowright' || k === 'd') { input.r = true; go(); e.preventDefault(); }
+  else if (k === ' ' || k === 'enter') { e.preventDefault(); if (S.state === 'over') newGame(); else if (S.state === 'paused') togglePause(); else go(); }
+  else if (k === 'p' || k === 'escape') togglePause();
+  else if (k === 'r') restartLevel();
+  else if (k === 'n') newGame();
+  else if (k === 'm') toggleMute();
+});
+addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') input.l = false;
+  if (k === 'arrowright' || k === 'd') input.r = false;
+});
+cv.addEventListener('pointerdown', e => {
+  if (S.state === 'over') return newGame();
+  if (S.state === 'paused') return togglePause();
+  const b = cv.getBoundingClientRect(), left = e.clientX - b.left < b.width / 2;
+  input.l = left; input.r = !left; go(); cv.setPointerCapture(e.pointerId);
+});
+for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, () => { input.l = input.r = false; });
+addEventListener('blur', () => { input.l = input.r = false; if (S.state === 'play') togglePause(); });
+addEventListener('resize', resize);
+function toggleMute() { muted = !muted; $('bMute').textContent = muted ? 'Sound off' : 'Sound on'; }
+const click = (id, fn) => $(id).addEventListener('click', e => { fn(); e.currentTarget.blur(); });
+click('bNew', () => newGame());
+click('bSeed', () => newGame($('seed').value));
+click('bPause', togglePause);
+click('bRestart', restartLevel);
+click('bMute', toggleMute);
+
+window.huebound = { generate, unsolved, state: S, ball, input, update };   // for poking at levels from the console
+resize();
+newGame(decodeURIComponent(location.hash.slice(1)));
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

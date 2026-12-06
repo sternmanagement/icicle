@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deep Cut</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1c1b19; --mute: #77736b; --line: #e4e0d7;
+    --accent: #e4572e; --accent-ink: #ffffff; --soft: #fbe6de; --track: #efece5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141312; --card: #1e1d1b; --ink: #f1eee8; --mute: #9a958b; --line: #32302c; --accent: #ff7a50; --accent-ink: #1a0d07; --soft: #3a231b; --track: #2a2825; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 -apple-system, "SF Pro Text", system-ui, sans-serif; display: flex; justify-content: center; }
+  main { width: 100%; max-width: 620px; padding: 28px 18px 40px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+  h1 i { font-style: normal; color: var(--accent); }
+  .meta { color: var(--mute); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 26px 24px 24px; box-shadow: 0 10px 30px rgba(0,0,0,.06); }
+  .dots { display: flex; gap: 6px; margin-bottom: 18px; }
+  .dots i { flex: 1; height: 5px; border-radius: 3px; background: var(--track); }
+  .dots i.done { background: var(--accent); }
+  .dots i.now { background: var(--ink); }
+  .eyebrow { margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+  h2 { margin: 0 0 18px; font-size: 28px; line-height: 1.18; font-weight: 750; letter-spacing: -.02em; text-wrap: balance; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--mute); max-width: 52ch; }
+  .timer { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-bottom: 16px; }
+  .timer i { display: block; height: 100%; background: var(--accent); transform-origin: left; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; font: inherit; font-size: 18px; color: inherit; background: var(--bg); border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 14px; }
+  input:focus { outline: none; border-color: var(--accent); }
+  button { font: inherit; font-weight: 600; color: var(--ink); background: var(--track); border: 0; border-radius: 12px; padding: 11px 18px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); }
+  button:hover { filter: brightness(1.06); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #fb { min-height: 1.5em; margin: 10px 0 0; color: var(--accent); font-weight: 600; }
+  .hint { color: var(--mute); font-size: 14px; margin: 2px 0 0; }
+  .score { display: flex; align-items: baseline; gap: 14px; margin-bottom: 16px; }
+  .score b { font-size: 48px; line-height: 1; font-weight: 800; letter-spacing: -.03em; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .score.miss b { color: var(--mute); }
+  .score span { color: var(--mute); }
+  .score span strong { color: var(--ink); }
+  .ladder { list-style: none; margin: 0 0 6px; padding: 0; }
+  .ladder li { display: grid; grid-template-columns: minmax(0, 11em) 1fr 2.2em; gap: 10px; align-items: center; padding: 3px 8px; border-radius: 8px; font-size: 14.5px; }
+  .ladder .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ladder .bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+  .ladder .bar i { display: block; height: 100%; border-radius: 4px; background: var(--mute); opacity: .45; }
+  .ladder .pt { text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .ladder li.me { background: var(--soft); font-weight: 700; }
+  .ladder li.me .bar i { background: var(--accent); opacity: 1; }
+  .ladder li.me .pt { color: var(--ink); }
+  .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--mute); margin: 0 8px 4px; text-transform: uppercase; letter-spacing: .06em; }
+  .actions { margin-top: 18px; display: flex; gap: 8px; }
+  .rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .rows li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .rows .q { grid-column: 1; color: var(--mute); font-size: 14px; }
+  .rows .a { grid-column: 1; font-weight: 600; }
+  .rows .p { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .rows .p.zero { color: var(--mute); }
+  footer { margin-top: 16px; color: var(--mute); font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Deep <i>Cut</i></h1>
+    <span class="meta" id="meta"></span>
+  </header>
+  <div class="card" id="view"></div>
+  <footer>Rarity is an editorial ranking of how obvious each answer is, not live data from other players.</footer>
+</main>
+<script>
+(() => {
+'use strict';
+// Every prompt is a closed set, so any correct answer is on the list.
+// Answers run from the most obvious to the deepest cut. "Name|alias|alias".
+const RAW = [
+['Name a planet in our solar system', 'Earth;Mars;Jupiter;Saturn;Venus;Mercury;Neptune;Uranus'],
+['Name a noble gas', 'Helium;Neon;Argon;Xenon;Krypton;Radon;Oganesson'],
+['Name one of the Great Lakes', 'Superior;Michigan;Erie;Huron;Ontario'],
+['Name a chess piece', 'King;Queen;Pawn;Knight|horse;Rook|castle;Bishop'],
+['Name a continent', 'Africa;Asia;Europe;North America;South America;Australia|Oceania;Antarctica'],
+['Name a colour of the rainbow', 'Red;Blue;Green;Yellow;Orange;Violet|purple;Indigo'],
+['Name a US state that starts with M', 'Michigan;Minnesota;Massachusetts;Maine;Mississippi;Missouri;Montana;Maryland'],
+['Name a US state that starts with N', 'New York;New Jersey;Nevada;North Carolina;New Mexico;Nebraska;North Dakota;New Hampshire'],
+['Name a country that borders mainland France', 'Spain;Germany;Italy;Belgium;Switzerland;Luxembourg;Monaco;Andorra'],
+['Name a country that borders Germany', 'France;Poland;Austria;Netherlands|holland;Switzerland;Belgium;Denmark;Czech Republic|Czechia;Luxembourg'],
+['Name a sign of the zodiac', 'Leo;Scorpio;Gemini;Aries;Taurus;Cancer;Virgo;Libra;Pisces;Aquarius;Sagittarius;Capricorn'],
+['Name an animal of the Chinese zodiac', 'Dragon;Rat|mouse;Tiger;Monkey;Dog;Snake;Horse;Pig|boar;Rabbit|hare;Ox|cow|buffalo;Rooster|chicken;Goat|sheep|ram'],
+['Name a chemical element with a one-letter symbol', 'Hydrogen;Oxygen;Carbon;Nitrogen;Potassium;Sulfur|sulphur;Fluorine;Iodine;Phosphorus;Boron;Uranium;Tungsten|wolfram;Vanadium;Yttrium'],
+['Name one of the Seven Wonders of the Ancient World', 'Great Pyramid of Giza|pyramid|pyramids|great pyramid|pyramids of giza;Hanging Gardens of Babylon|hanging gardens;Colossus of Rhodes|colossus;Lighthouse of Alexandria|lighthouse|pharos;Statue of Zeus at Olympia|zeus|statue of zeus;Temple of Artemis|artemis|temple of artemis at ephesus;Mausoleum at Halicarnassus|mausoleum|mausoleum of halicarnassus'],
+['Name a letter of the Greek alphabet', 'Alpha;Beta;Omega;Delta;Gamma;Pi;Sigma;Theta;Epsilon;Lambda;Phi;Zeta;Kappa;Psi;Mu;Omicron;Tau;Iota;Eta;Rho;Chi;Nu;Xi;Upsilon'],
+['Name one of the major Greek gods (the Olympians, plus Hades)', 'Zeus;Poseidon;Athena;Apollo;Ares;Aphrodite;Hera;Hermes;Artemis;Hades;Dionysus;Demeter;Hephaestus;Hestia'],
+['Name an officially recognised dwarf planet', 'Pluto;Ceres;Eris;Makemake;Haumea'],
+['Name an ocean', 'Pacific;Atlantic;Indian;Arctic;Southern|antarctic'],
+['Name a month with 31 days', 'December;January;July;August;March;October;May'],
+['Name a country in South America', 'Brazil;Argentina;Colombia;Peru;Chile;Venezuela;Ecuador;Bolivia;Uruguay;Paraguay;Guyana;Suriname'],
+['Name a country in Central America', 'Costa Rica;Panama;Guatemala;Honduras;Nicaragua;El Salvador;Belize'],
+['Name a Nordic country', 'Sweden;Norway;Denmark;Finland;Iceland'],
+['Name a Canadian province or territory', 'Ontario;Quebec;British Columbia|bc;Alberta;Nova Scotia;Manitoba;Saskatchewan;Newfoundland and Labrador|newfoundland|labrador;New Brunswick;Prince Edward Island|pei;Yukon;Nunavut;Northwest Territories|nwt'],
+['Name an Australian state or mainland territory', 'New South Wales|nsw;Queensland;Victoria;Western Australia;Tasmania;South Australia;Northern Territory;Australian Capital Territory|act'],
+['Name a US state that borders Canada (by land or water)', 'Alaska;Washington;Maine;New York;Michigan;Montana;Minnesota;Vermont;North Dakota;Idaho;New Hampshire;Ohio;Pennsylvania'],
+['Name a US state with a Pacific coastline', 'California;Hawaii;Alaska;Washington;Oregon'],
+['Name one of the original thirteen American colonies', 'Virginia;Massachusetts;New York;Pennsylvania;Georgia;Maryland;New Jersey;Connecticut;Delaware;North Carolina;South Carolina;Rhode Island;New Hampshire'],
+['Name a colour of the Olympic rings', 'Blue;Red;Yellow;Green;Black'],
+['Name one of the seven deadly sins', 'Greed|avarice;Envy|jealousy;Lust;Wrath|anger;Pride;Gluttony;Sloth|laziness'],
+['Name a halogen', 'Chlorine;Fluorine;Iodine;Bromine;Astatine;Tennessine'],
+['Name an alkali metal', 'Sodium;Lithium;Potassium;Cesium|caesium;Rubidium;Francium'],
+['Name one of the eight main ranks in biological classification', 'Species;Kingdom;Genus;Family;Class;Order;Phylum;Domain'],
+['Name a layer of Earth\'s atmosphere', 'Stratosphere;Troposphere;Mesosphere;Thermosphere;Exosphere'],
+['Name one of the five traditional senses', 'Sight|vision|seeing;Hearing|sound;Smell;Taste;Touch|feeling'],
+['Name a permanent member of the UN Security Council', 'United States|usa|us|america|united states of america;China;Russia;United Kingdom|uk|britain|great britain|england;France'],
+['Name a G7 country', 'United States|usa|us|america|united states of america;Japan;Germany;United Kingdom|uk|britain|great britain|england;France;Canada;Italy'],
+['Name a country the equator passes through (land or territorial waters)', 'Ecuador;Brazil;Kenya;Colombia;Indonesia;Uganda;Democratic Republic of the Congo|drc|dr congo|congo kinshasa;Somalia;Republic of the Congo|congo|congo brazzaville;Gabon;Maldives;Kiribati;Sao Tome and Principe|sao tome'],
+['Name a country whose name ends in "-stan"', 'Pakistan;Afghanistan;Kazakhstan;Uzbekistan;Turkmenistan;Kyrgyzstan;Tajikistan'],
+['Name a country that borders Italy', 'France;Switzerland;Austria;Slovenia;Vatican City|vatican|holy see;San Marino'],
+['Name a country that borders China', 'Russia;India;Mongolia;North Korea;Vietnam;Pakistan;Nepal;Kazakhstan;Afghanistan;Myanmar|burma;Laos;Bhutan;Kyrgyzstan;Tajikistan'],
+['Name a country or territory that borders Brazil', 'Argentina;Colombia;Peru;Venezuela;Uruguay;Paraguay;Bolivia;Guyana;Suriname;French Guiana|france'],
+['Name a poker hand', 'Full house;Royal flush;Flush;Straight;Pair|one pair;Two pair|two pairs;Three of a kind|trips|set;Four of a kind|quads;Straight flush;High card'],
+['Name a fielding position in baseball', 'Pitcher;Catcher;Shortstop;First base|first baseman|1b;Second base|second baseman|2b;Third base|third baseman|3b;Center field|centre field|center fielder|centerfield|cf;Left field|left fielder|leftfield|lf;Right field|right fielder|rightfield|rf'],
+['Name an NFL team named after a bird', 'Philadelphia Eagles|eagles|philadelphia;Seattle Seahawks|seahawks|seattle;Baltimore Ravens|ravens|baltimore;Atlanta Falcons|falcons|atlanta;Arizona Cardinals|cardinals|arizona'],
+['Name one of the NHL\'s "Original Six" teams', 'Montreal Canadiens|canadiens|montreal|habs;Toronto Maple Leafs|maple leafs|toronto|leafs;Boston Bruins|bruins|boston;Chicago Blackhawks|blackhawks|chicago;Detroit Red Wings|red wings|detroit;New York Rangers|rangers|new york'],
+['Name one of the seven SI base units', 'Metre|meter;Kilogram|kg;Second;Ampere|amp;Kelvin;Mole;Candela'],
+['Name an Apollo mission that landed people on the Moon', 'Apollo 11|11;Apollo 17|17;Apollo 12|12;Apollo 15|15;Apollo 16|16;Apollo 14|14'],
+['Name a NASA Space Shuttle orbiter that flew in space', 'Challenger;Columbia;Discovery;Atlantis;Endeavour|endeavor'],
+['Name a letter used in Roman numerals', 'X;V;I;M;C;L;D'],
+['Name a solfège syllable', 'Do|doh;Re;Mi;Fa;Sol|so;La;Ti|si'],
+['Name one of Santa\'s reindeer', 'Rudolph;Comet;Cupid;Dasher;Dancer;Prancer;Vixen;Blitzen;Donner|donder'],
+['Name one of the nine Muses of Greek myth', 'Calliope;Clio;Urania;Terpsichore;Erato;Thalia;Euterpe;Melpomene;Polyhymnia|polymnia'],
+['Name an official language of the United Nations', 'English;French;Spanish;Chinese|mandarin;Russian;Arabic'],
+['Name a word in the NATO phonetic alphabet', 'Alpha|alfa;Bravo;Charlie;Delta;Tango;Foxtrot;Zulu;Echo;Whiskey|whisky;Romeo;Oscar;Kilo;Sierra;Victor;Yankee;Juliett|juliet;Mike;Papa;Hotel;X-ray|xray;Golf;India;Lima;November;Quebec;Uniform'],
+['Name a borough of New York City', 'Manhattan;Brooklyn;Queens;The Bronx|bronx;Staten Island'],
+['Name one of the eight main Hawaiian islands', 'Oahu;Maui;Hawaii|big island;Kauai;Molokai;Lanai;Niihau;Kahoolawe'],
+['Name a mountain taller than 8,000 metres', 'Everest;K2;Annapurna;Kangchenjunga|kanchenjunga;Nanga Parbat;Lhotse;Makalu;Cho Oyu;Manaslu;Dhaulagiri;Broad Peak;Gasherbrum I|gasherbrum|hidden peak|gasherbrum 1;Shishapangma;Gasherbrum II|gasherbrum 2'],
+['Name a Platonic solid', 'Cube|hexahedron;Tetrahedron;Octahedron;Dodecahedron;Icosahedron'],
+['Name a prime number below 30', '7;3;2;5;11;13;17;23;19;29'],
+['Name one of the six classical simple machines', 'Lever;Pulley;Wheel and axle|wheel|axle;Inclined plane|ramp;Wedge;Screw'],
+['Name a flavour of quark', 'Up;Down;Strange;Charm;Top|truth;Bottom|beauty'],
+['Name a nucleobase found in DNA or RNA', 'Adenine;Guanine;Cytosine;Thymine;Uracil'],
+['Name a reference mineral on the Mohs hardness scale', 'Diamond;Talc;Quartz;Gypsum;Topaz;Calcite;Fluorite;Corundum;Apatite;Orthoclase|feldspar|orthoclase feldspar'],
+['Name a ball colour in snooker', 'Red;Black;White|cue|cue ball;Pink;Blue;Yellow;Green;Brown'],
+['Name a Summer Olympics host city from 2000 to 2024', 'London;Paris;Tokyo;Beijing;Rio de Janeiro|rio;Sydney;Athens'],
+['Name a wife of Henry VIII', 'Anne Boleyn|boleyn|ann boleyn;Catherine of Aragon|aragon|katherine of aragon|catherine aragon;Jane Seymour|seymour;Anne of Cleves|cleves|anne cleves;Catherine Howard|howard|katherine howard|kathryn howard;Catherine Parr|parr|katherine parr'],
+['Name one of the first ten US presidents', 'George Washington|washington;Thomas Jefferson|jefferson;John Adams|adams;James Madison|madison;Andrew Jackson|jackson;James Monroe|monroe;John Quincy Adams|quincy adams|jq adams|john q adams|john quincy;Martin Van Buren|van buren;John Tyler|tyler;William Henry Harrison|harrison|william harrison'],
+['Name a phase of the Moon', 'Full moon|full;New moon|new;Waxing crescent;Waning crescent;First quarter;Waxing gibbous;Waning gibbous;Last quarter|third quarter'],
+['Name a vitamin', 'C|ascorbic acid;D;A|retinol;E;B12|cobalamin;K;B6|pyridoxine;B9|folate|folic acid;B7|biotin;B3|niacin;B2|riboflavin;B1|thiamine|thiamin;B5|pantothenic acid'],
+];
+
+const LEAD = /^(the|a|an|mount|mt|lake|vitamin|planet)\s+/;
+function norm(s) {
+  s = s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').trim().replace(/\s+/g, ' ');
+  for (let p; p !== s;) { p = s; s = s.replace(LEAD, ''); }
+  return s.replace(/ /g, '');
+}
+const BANK = RAW.map(([q, s]) => ({ q, a: s.split(';').map(x => { const p = x.split('|'); return { name: p[0], keys: [...new Set(p.map(norm))] }; }) }));
+
+function lev(a, b) {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0]; d[0] = i;
+    for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+  }
+  return d[b.length];
+}
+// index of the matching answer, or -1. Exact first, then small typos on longer words.
+function match(cat, text) {
+  const n = norm(text); if (!n) return -1;
+  for (let i = 0; i < cat.a.length; i++) if (cat.a[i].keys.includes(n)) return i;
+  const tol = n.length >= 9 ? 2 : n.length >= 5 ? 1 : 0; if (!tol) return -1;
+  let best = -1, bd = tol + 1, tie = false;
+  cat.a.forEach((a, i) => a.keys.forEach(k => {
+    if (k.length < 5 || /\d/.test(k)) return;
+    const d = lev(n, k);
+    if (d < bd) { bd = d; best = i; tie = false; } else if (d === bd && i !== best) tie = true;
+  }));
+  return tie ? -1 : best;
+}
+const points = (i, n) => Math.round(10 + 90 * i / (n - 1));
+
+/* ---------- game ---------- */
+const PER = 7, SECS = 25;
+const $ = id => document.getElementById(id), view = $('view');
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
+let best = store.get('deepcut.best', 0), deck = store.get('deepcut.deck', []);
+if (!Array.isArray(deck) || deck.some(i => !BANK[i])) deck = [];
+let round = [], qi = 0, results = [], roundNo = 0, cur = null, tEnd = 0, raf = 0;
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[a[i], a[j]] = [a[j], a[i]]; } return a; }
+function deal() {   // no prompt repeats until the whole bank has come up
+  if (deck.length < PER) deck = deck.concat(shuffle(BANK.map((_, i) => i).filter(i => !deck.includes(i))));
+  const hand = deck.splice(0, PER); store.set('deepcut.deck', deck); return hand;
+}
+function meta() { $('meta').textContent = (roundNo ? 'Round ' + roundNo + ' · ' : '') + 'Best ' + best + ' / ' + PER * 100; }
+function dots() { return '<div class="dots">' + round.map((_, i) => '<i class="' + (i < qi ? 'done' : i === qi ? 'now' : '') + '"></i>').join('') + '</div>'; }
+
+function intro() {
+  meta();
+  view.innerHTML = '<p class="eyebrow">Rare-answer trivia</p><h2>Be right. Be the only one who said it.</h2>' +
+    '<p class="lead">Each prompt has several correct answers. The obvious one scores 10; the one nobody thinks of scores 100. ' +
+    'You get ' + PER + ' prompts and ' + SECS + ' seconds each. Play as many rounds as you like.</p>' +
+    '<div class="actions"><button class="primary" id="go">Start a round</button></div>';
+  $('go').onclick = startRound; $('go').focus();
+}
+function startRound() { roundNo++; round = deal(); qi = 0; results = []; ask(); }
+function ask() {
+  cur = BANK[round[qi]]; meta();
+  view.innerHTML = dots() + '<p class="eyebrow">Prompt ' + (qi + 1) + ' of ' + PER + '</p><h2>' + esc(cur.q) + '</h2>' +
+    '<div class="timer"><i id="tm"></i></div>' +
+    '<form id="f"><input id="in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type an answer" aria-label="Your answer"><button class="primary">Lock in</button></form>' +
+    '<p id="fb" aria-live="polite"></p><p class="hint">' + cur.a.length + ' correct answers. Your first correct one is locked in.</p>';
+  const inp = $('in'); inp.focus();
+  $('f').onsubmit = e => {
+    e.preventDefault();
+    const i = match(cur, inp.value);
+    if (i >= 0) return finish(i);
+    $('fb').textContent = inp.value.trim() ? 'Not on the list. Try another.' : 'Type an answer first.';
+    inp.select();
+  };
+  tEnd = performance.now() + SECS * 1000; cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
+}
+function tick(now) {
+  const f = Math.max((tEnd - now) / (SECS * 1000), 0), tm = $('tm');
+  if (!tm) return;
+  tm.style.transform = 'scaleX(' + f.toFixed(4) + ')';
+  if (f <= 0) return finish(-1);
+  raf = requestAnimationFrame(tick);
+}
+function ord(n) { return n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'); }
+function finish(idx) {
+  cancelAnimationFrame(raf);
+  const n = cur.a.length, pts = idx < 0 ? 0 : points(idx, n);
+  results.push({ cat: cur, idx, pts });
+  const what = idx < 0 ? 'Out of time. Here is what counted.'
+    : '<strong>' + esc(cur.a[idx].name) + '</strong> · ' + (idx === n - 1 ? 'the deepest cut' : idx === 0 ? 'the one almost everyone says' : idx < n / 2 ? ord(idx + 1) + ' most obvious of ' + n : ord(n - idx) + ' rarest of ' + n);
+  const last = qi === PER - 1;
+  view.innerHTML = dots() + '<p class="eyebrow">Prompt ' + (qi + 1) + ' of ' + PER + '</p><h2>' + esc(cur.q) + '</h2>' +
+    '<div class="score' + (idx < 0 ? ' miss' : '') + '"><b>+' + pts + '</b><span>' + what + '</span></div>' +
+    '<div class="ends"><span>Obvious</span><span>Points</span></div><ol class="ladder">' +
+    cur.a.map((a, i) => '<li' + (i === idx ? ' class="me"' : '') + '><span class="nm">' + esc(a.name) + '</span><span class="bar"><i style="width:' + points(i, n) + '%"></i></span><span class="pt">' + points(i, n) + '</span></li>').join('') +
+    '</ol><div class="actions"><button class="primary" id="nx">' + (last ? 'See results' : 'Next prompt') + '</button></div>';
+  $('nx').onclick = () => { if (last) summary(); else { qi++; ask(); } };
+  $('nx').focus();
+}
+function summary() {
+  const total = results.reduce((s, r) => s + r.pts, 0), max = PER * 100;
+  const record = total > best; if (record) { best = total; store.set('deepcut.best', best); }
+  meta();
+  const title = total >= max * .83 ? 'Encyclopedic.' : total >= max * .63 ? 'Crate digger.' : total >= max * .42 ? 'Solid picks.' : 'Crowd pleaser.';
+  view.innerHTML = '<p class="eyebrow">Round ' + roundNo + ' result' + (record ? ' · new best' : '') + '</p><h2>' + title + '</h2>' +
+    '<div class="score"><b>' + total + '</b><span>out of ' + max + '</span></div><ul class="rows">' +
+    results.map(r => '<li><span class="q">' + esc(r.cat.q) + '</span><span class="a">' + (r.idx < 0 ? 'No answer' : esc(r.cat.a[r.idx].name)) + '</span><span class="p' + (r.pts ? '' : ' zero') + '">' + r.pts + '</span></li>').join('') +
+    '</ul><div class="actions"><button class="primary" id="go">Play another round</button></div>';
+  $('go').onclick = startRound; $('go').focus();
+}
+
+window.deepcut = { BANK, match, norm, points };   // for checking the bank from the console
+intro();
+})();
+</script>
+</body>
+</html>
