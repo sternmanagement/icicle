@@ -31,10 +31,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Finished timers notify even while one of Icicle's own windows is in front.
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
         let lockScreen = LockScreenFeature.shared
-        lockScreen.setIconTitle = { [weak self] in self?.manager.iconTitle = $0 }
+        lockScreen.setIconTitle = { [weak self] in self?.setIconTitle(.timer, $0) }
         lockScreen.openSettings = { [weak self] tab in self?.settingsWindow.show(tab: tab) }
-        manager.extraMenuItems = { lockScreen.menuItems() }
+        let focus = FocusTimer.shared
+        focus.onTitleChange = { [weak self] in self?.setIconTitle(.focus, $0) }
+        focus.setDimmed = { [weak self] in self?.dimmer.focusDim = $0 }
+        focus.hideMenuBarIcons = { [weak self] in self?.manager.hideAll() }
+        let meeting = NextMeeting.shared
+        meeting.onTitleChange = { [weak self] in self?.setIconTitle(.meeting, $0) }
+        manager.extraMenuItems = {
+            let lock = lockScreen.menuItems()
+            let planner = meeting.menuItems() + [focus.menuItem()].compactMap { $0 }
+            return (planner.isEmpty || lock.feature.isEmpty ? planner + lock.feature : planner + [.separator()] + lock.feature, lock.app)
+        }
         lockScreen.start()
+        focus.start()
+        meeting.start()
 
         let corners = HotCorners.shared
         corners.toggleMenuBarItems = { [weak self] in self?.manager.toggleHidden() }
@@ -46,6 +58,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             AppLocation.offerMoveIfNeeded()
             if SetupWindow.needsShowing { SetupWindow.show() }
         }
+    }
+
+    /// Clicking a meeting reminder joins the call when the event has a link.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let link = response.notification.request.content.userInfo["url"] as? String, let url = URL(string: link) {
+            NSWorkspace.shared.open(url)
+        }
+        completionHandler()
+    }
+
+    // Several features share the text beside ❄; the most time-critical comes first.
+    private enum TitleSource: CaseIterable { case focus, timer, meeting }
+    private var iconTitles: [TitleSource: String] = [:]
+
+    private func setIconTitle(_ source: TitleSource, _ title: String?) {
+        guard iconTitles[source] != title else { return }
+        iconTitles[source] = title
+        let joined = TitleSource.allCases.compactMap { iconTitles[$0] }.joined(separator: "  ·  ")
+        manager.iconTitle = joined.isEmpty ? nil : joined
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

@@ -18,6 +18,8 @@ A macOS menu bar manager with Windows 11-style window snapping and a customizabl
 - **Rounded screen corners** — soft corners on every display, over everything (off by default).
 - **Dim background windows** — fades everything except the window you're using (off by default).
 - **Focus border** — an optional coloured outline around the window you're working in.
+- **Focus timer** — Pomodoro-style sessions with short and long breaks, started from the ❄ menu or ⌃⌥⌘F. The countdown sits beside ❄, other windows dim while you focus, and a chime marks each change (off by default).
+- **Next meeting** — your next calendar event beside ❄ ("Bio in 12m", then the time left), a reminder before it starts, and one click to join Zoom, Meet, Teams or FaceTime calls (off by default).
 - **Global hotkeys** — ⌃⌥⌘I toggles hidden icons; ⌃⌥← / ⌃⌥→ / ⌃⌥↩ snap the front window. Function keys work as shortcuts on their own.
 - **Updates itself** — checks this repository's releases, then downloads, verifies and installs the new version.
 - **Setup Assistant and status checklist** — every permission Icicle needs, each with one button and a live check mark.

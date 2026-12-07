@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
-    case general, layout, snapping, windows, hotCorners, clipboard, appearance, lockScreen, hotkeys, about
+    case general, layout, snapping, windows, focus, hotCorners, clipboard, appearance, lockScreen, hotkeys, about
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .layout: return "Menu Bar Layout"
         case .snapping: return "Window Snapping"
         case .windows: return "Windows"
+        case .focus: return "Focus & Meetings"
         case .hotCorners: return "Hot Corners"
         case .clipboard: return "Clipboard"
         case .appearance: return "Appearance"
@@ -27,6 +28,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .layout: return "Choose which icons stay in your menu bar."
         case .snapping: return "Drag a window to the top of the screen to pick a layout."
         case .windows: return "Switch, save and spot your windows."
+        case .focus: return "A focus timer and your next meeting, right beside ❄."
         case .hotCorners: return "Push the pointer into a corner to make something happen."
         case .clipboard: return "Everything you've copied, one shortcut away."
         case .appearance: return "Give the menu bar some colour."
@@ -42,6 +44,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .layout: return "menubar.rectangle"
         case .snapping: return "rectangle.split.2x2.fill"
         case .windows: return "macwindow.on.rectangle"
+        case .focus: return "target"
         case .hotCorners: return "arrow.up.left.and.arrow.down.right"
         case .clipboard: return "doc.on.clipboard.fill"
         case .appearance: return "paintbrush.fill"
@@ -57,6 +60,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .layout: return [Color(red: 0.36, green: 0.70, blue: 1.0), Color(red: 0.13, green: 0.45, blue: 0.95)]
         case .snapping: return [Color(red: 0.70, green: 0.48, blue: 1.0), Color(red: 0.47, green: 0.27, blue: 0.92)]
         case .windows: return [Color(red: 1.0, green: 0.45, blue: 0.55), Color(red: 0.90, green: 0.22, blue: 0.40)]
+        case .focus: return [Color(red: 1.0, green: 0.42, blue: 0.36), Color(red: 0.88, green: 0.20, blue: 0.22)]
         case .hotCorners: return [Color(red: 0.30, green: 0.80, blue: 0.85), Color(red: 0.08, green: 0.55, blue: 0.70)]
         case .clipboard: return [Color(red: 0.36, green: 0.85, blue: 0.62), Color(red: 0.10, green: 0.62, blue: 0.45)]
         case .appearance: return [Color(red: 1.0, green: 0.78, blue: 0.30), Color(red: 0.98, green: 0.55, blue: 0.12)]

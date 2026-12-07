@@ -101,6 +101,22 @@ final class AppSettings: ObservableObject {
     @Published var hotCornerModifier: HotCornerModifier { didSet { defaults.set(hotCornerModifier.rawValue, forKey: Key.hotCornerModifier) } }
     @Published var hotCornerDelay: Double { didSet { defaults.set(hotCornerDelay, forKey: Key.hotCornerDelay) } }
 
+    @Published var focusEnabled: Bool { didSet { defaults.set(focusEnabled, forKey: Key.focusEnabled) } }
+    @Published var focusMinutes: Double { didSet { defaults.set(focusMinutes, forKey: Key.focusMinutes) } }
+    @Published var breakMinutes: Double { didSet { defaults.set(breakMinutes, forKey: Key.breakMinutes) } }
+    @Published var longBreakMinutes: Double { didSet { defaults.set(longBreakMinutes, forKey: Key.longBreakMinutes) } }
+    @Published var focusRounds: Int { didSet { defaults.set(focusRounds, forKey: Key.focusRounds) } }
+    @Published var focusAutoBreak: Bool { didSet { defaults.set(focusAutoBreak, forKey: Key.focusAutoBreak) } }
+    @Published var focusDim: Bool { didSet { defaults.set(focusDim, forKey: Key.focusDim) } }
+    @Published var focusHideIcons: Bool { didSet { defaults.set(focusHideIcons, forKey: Key.focusHideIcons) } }
+    @Published var focusHotKey: KeyCombo? { didSet { save(focusHotKey, forKey: Key.focusHotKey) } }
+
+    @Published var meetingEnabled: Bool { didSet { defaults.set(meetingEnabled, forKey: Key.meetingEnabled) } }
+    /// Only events starting within this many minutes are shown.
+    @Published var meetingShowWithin: Double { didSet { defaults.set(meetingShowWithin, forKey: Key.meetingShowWithin) } }
+    /// Minutes before the start to send a reminder; 0 turns it off.
+    @Published var meetingAlertMinutes: Double { didSet { defaults.set(meetingAlertMinutes, forKey: Key.meetingAlertMinutes) } }
+
     var hasCompletedOnboarding: Bool {
         get { defaults.bool(forKey: Key.hasCompletedOnboarding) }
         set { defaults.set(newValue, forKey: Key.hasCompletedOnboarding) }
@@ -155,6 +171,18 @@ final class AppSettings: ObservableObject {
         static let hotCornerApps = "hotCornerApps"
         static let hotCornerModifier = "hotCornerModifier"
         static let hotCornerDelay = "hotCornerDelay"
+        static let focusEnabled = "focusEnabled"
+        static let focusMinutes = "focusMinutes"
+        static let breakMinutes = "breakMinutes"
+        static let longBreakMinutes = "longBreakMinutes"
+        static let focusRounds = "focusRounds"
+        static let focusAutoBreak = "focusAutoBreak"
+        static let focusDim = "focusDim"
+        static let focusHideIcons = "focusHideIcons"
+        static let focusHotKey = "focusHotKey"
+        static let meetingEnabled = "meetingEnabled"
+        static let meetingShowWithin = "meetingShowWithin"
+        static let meetingAlertMinutes = "meetingAlertMinutes"
     }
 
     private init() {
@@ -195,6 +223,17 @@ final class AppSettings: ObservableObject {
             Key.lockScreenEnabled: false,
             Key.hotCornerModifier: HotCornerModifier.none.rawValue,
             Key.hotCornerDelay: 0.2,
+            Key.focusEnabled: false,
+            Key.focusMinutes: 25.0,
+            Key.breakMinutes: 5.0,
+            Key.longBreakMinutes: 15.0,
+            Key.focusRounds: 4,
+            Key.focusAutoBreak: true,
+            Key.focusDim: true,
+            Key.focusHideIcons: true,
+            Key.meetingEnabled: false,
+            Key.meetingShowWithin: 60.0,
+            Key.meetingAlertMinutes: 5.0,
         ])
 
         autoRehide = defaults.bool(forKey: Key.autoRehide)
@@ -253,6 +292,18 @@ final class AppSettings: ObservableObject {
         hotCornerApps = defaults.dictionary(forKey: Key.hotCornerApps) as? [String: String] ?? [:]
         hotCornerModifier = HotCornerModifier(rawValue: defaults.string(forKey: Key.hotCornerModifier) ?? "") ?? .none
         hotCornerDelay = defaults.double(forKey: Key.hotCornerDelay)
+        focusEnabled = defaults.bool(forKey: Key.focusEnabled)
+        focusMinutes = defaults.double(forKey: Key.focusMinutes)
+        breakMinutes = defaults.double(forKey: Key.breakMinutes)
+        longBreakMinutes = defaults.double(forKey: Key.longBreakMinutes)
+        focusRounds = max(1, defaults.integer(forKey: Key.focusRounds))
+        focusAutoBreak = defaults.bool(forKey: Key.focusAutoBreak)
+        focusDim = defaults.bool(forKey: Key.focusDim)
+        focusHideIcons = defaults.bool(forKey: Key.focusHideIcons)
+        focusHotKey = Self.load(Key.focusHotKey, from: defaults, fallback: .defaultFocus)
+        meetingEnabled = defaults.bool(forKey: Key.meetingEnabled)
+        meetingShowWithin = defaults.double(forKey: Key.meetingShowWithin)
+        meetingAlertMinutes = defaults.double(forKey: Key.meetingAlertMinutes)
     }
 
     // Empty data marks a shortcut the user deliberately cleared, so it doesn't fall back to the default.

@@ -33,7 +33,7 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Icicle shows and controls what's playing in Music and Spotify on the lock screen.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Icicle shows your next event in the lock screen's Calendar widget.</string>
+	<string>Icicle shows your next meeting in the menu bar and in the lock screen's Calendar widget.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Icicle menu bar manager</string>
 	<key>NSLocationUsageDescription</key>

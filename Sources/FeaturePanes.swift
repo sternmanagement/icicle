@@ -374,3 +374,96 @@ private struct TintPreview: View {
         .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.15)))
     }
 }
+
+// MARK: - Focus & Meetings
+
+struct FocusPane: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var meeting: NextMeeting
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Use the focus timer", isOn: $settings.focusEnabled)
+                if settings.focusEnabled {
+                    minutesRow("Focus", value: $settings.focusMinutes, in: 5...90, step: 5)
+                    minutesRow("Short break", value: $settings.breakMinutes, in: 1...30, step: 1)
+                    minutesRow("Long break", value: $settings.longBreakMinutes, in: 5...45, step: 5)
+                    Stepper(value: $settings.focusRounds, in: 2...8) {
+                        LabeledContent("Long break after", value: "\(settings.focusRounds) sessions")
+                    }
+                    Toggle("Start breaks automatically", isOn: $settings.focusAutoBreak)
+                    Toggle("Dim other windows while focusing", isOn: $settings.focusDim)
+                    Toggle("Hide menu bar icons when a session starts", isOn: $settings.focusHideIcons)
+                    LabeledContent("Start or pause") {
+                        KeyRecorder(combo: $settings.focusHotKey)
+                    }
+                }
+            } header: {
+                Text("Focus timer")
+            } footer: {
+                Text("Start a session from the ❄ menu or the shortcut. The countdown shows beside ❄, and a chime and notification mark the end of each session and break.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section {
+                Toggle("Show the next meeting in the menu bar", isOn: Binding(
+                    get: { settings.meetingEnabled },
+                    set: { on in
+                        settings.meetingEnabled = on
+                        if on, meeting.authorization == .notDetermined { meeting.requestAccess() }
+                    }
+                ))
+                if settings.meetingEnabled {
+                    if !meeting.hasAccess {
+                        HStack {
+                            Label("Icicle needs access to your calendars.", systemImage: "calendar.badge.exclamationmark")
+                                .foregroundStyle(.orange)
+                            Spacer()
+                            Button(meeting.authorization == .notDetermined ? "Allow…" : "Open Settings…") {
+                                meeting.requestAccessOrOpenSettings()
+                            }
+                        }
+                    }
+                    Picker("Show when it starts within", selection: $settings.meetingShowWithin) {
+                        Text("15 minutes").tag(15.0)
+                        Text("30 minutes").tag(30.0)
+                        Text("1 hour").tag(60.0)
+                        Text("3 hours").tag(180.0)
+                        Text("12 hours").tag(720.0)
+                    }
+                    Picker("Remind me", selection: $settings.meetingAlertMinutes) {
+                        Text("Off").tag(0.0)
+                        Text("1 minute before").tag(1.0)
+                        Text("5 minutes before").tag(5.0)
+                        Text("10 minutes before").tag(10.0)
+                        Text("15 minutes before").tag(15.0)
+                    }
+                }
+            } header: {
+                Text("Next meeting")
+            } footer: {
+                Text("Shows something like \u{201C}Bio in 12m\u{201D} beside ❄, then the time left while it's on. All-day, cancelled and declined events are skipped. When the event has a Zoom, Meet, Teams or FaceTime link, click the reminder or use Join Meeting in the ❄ menu.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func minutesRow(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double) -> some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: value, in: range, step: step)
+                    .frame(maxWidth: 220)
+                Text("\(Int(value.wrappedValue)) min")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 52, alignment: .trailing)
+            }
+        }
+    }
+}

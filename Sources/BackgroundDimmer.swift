@@ -14,6 +14,9 @@ final class BackgroundDimmer {
     private var lastFrame: CGRect?
     private var lastPID: pid_t?
     private var cancellables = Set<AnyCancellable>()
+    /// Dims while a focus session runs, even with the setting off.
+    var focusDim = false { didSet { if focusDim != oldValue { apply() } } }
+    private var isOn: Bool { settings.dimEnabled || focusDim }
 
     func start() {
         settings.objectWillChange
@@ -26,7 +29,7 @@ final class BackgroundDimmer {
     }
 
     private func apply() {
-        if settings.dimEnabled {
+        if isOn {
             if panels.isEmpty { rebuild() }
             if timer == nil {
                 timer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in self?.tick() }
@@ -44,7 +47,7 @@ final class BackgroundDimmer {
         panels.forEach { $0.panel.orderOut(nil) }
         panels.removeAll()
         lastFrame = nil
-        guard settings.dimEnabled else { return }
+        guard isOn else { return }
         for screen in NSScreen.screens {
             let model = DimModel()
             let panel = MenuBarOverlayPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],

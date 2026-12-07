@@ -47,6 +47,7 @@ struct SettingsView: View {
         case .layout: LayoutPane(settings: settings, items: itemsModel, showAllItems: showAllItems)
         case .snapping: SnappingPane(settings: settings)
         case .windows: WindowsPane(settings: settings)
+        case .focus: FocusPane(settings: settings, meeting: .shared)
         case .hotCorners: HotCornersPane(settings: settings)
         case .clipboard: ClipboardPane(settings: settings, history: .shared)
         case .appearance: AppearancePane(settings: settings)
@@ -710,6 +711,13 @@ private struct HotkeysPane: View {
                 }
             } header: {
                 Text("Window snapping")
+            }
+
+            Section("Focus") {
+                LabeledContent("Start or pause a focus session") {
+                    KeyRecorder(combo: $settings.focusHotKey)
+                }
+                .disabled(!settings.focusEnabled)
             }
 
             Section {

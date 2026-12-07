@@ -29,6 +29,9 @@ struct KeyCombo: Equatable, Codable {
     static let defaultLockNow = KeyCombo(
         keyCode: UInt32(kVK_ANSI_L), carbonModifiers: UInt32(controlKey | optionKey | cmdKey), keyName: "L"
     )
+    static let defaultFocus = KeyCombo(
+        keyCode: UInt32(kVK_ANSI_F), carbonModifiers: UInt32(controlKey | optionKey | cmdKey), keyName: "F"
+    )
     static let defaultLockScreenOpen = KeyCombo(
         keyCode: UInt32(kVK_ANSI_O), carbonModifiers: UInt32(controlKey | optionKey | cmdKey), keyName: "O"
     )
